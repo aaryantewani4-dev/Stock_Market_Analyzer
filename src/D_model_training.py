@@ -22,16 +22,23 @@ Key Concepts:
 
 import pandas as pd
 import numpy as np
+import matplotlib
+matplotlib.use('Agg')  # Headless backend to prevent GUI errors
 import matplotlib.pyplot as plt
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import mean_squared_error, mean_absolute_error, r2_score
+import joblib
+import os
+import json
+
 
 # Import prepared data from feature_loading script
 
 from C_feature_loading import (
     X_train_scaled, X_test_scaled,    # Scaled features
     y_train, y_test,                  # Target returns
-    dates_test, close_test            # Dates and prices for reconstruction
+    dates_test, close_test,           # Dates and prices for reconstruction
+    scaler, ASSET_NAME                # Standard scaler and asset config name
 )
 
 # Set pandas display options
@@ -387,9 +394,49 @@ if __name__ == "__main__":
     print(f"\n📁 Sample Predictions (Last 10 days):")
     print(results_df.tail(10).to_string(index=False))
     
-    # Optional: Save to CSV
-    # results_df.to_csv('../outputs/results/prediction_results.csv', index=False)
-    # print(f"\n   Results saved to: ../outputs/results/prediction_results.csv")
+    # Save the model, scaler and metrics
+    os.makedirs('../models', exist_ok=True)
+    
+    # Map ASSET_NAME to a clean filename prefix (e.g. "AAPL" -> "aapl", "Bitcoin" -> "bitcoin")
+    asset_prefix = ASSET_NAME.lower().replace("-", "_")
+    
+    model_path = f"../models/{asset_prefix}_model.joblib"
+    scaler_path = f"../models/{asset_prefix}_scaler.joblib"
+    metrics_path = f"../models/{asset_prefix}_metrics.json"
+    
+    print(f"\n💾 Saving model artifacts...")
+    joblib.dump(rf_model, model_path)
+    joblib.dump(scaler, scaler_path)
+    print(f"   Saved model to: {model_path}")
+    print(f"   Saved scaler to: {scaler_path}")
+    
+    metrics = {
+        "ticker": "AAPL" if ASSET_NAME == "AAPL" else "BTC-USD",
+        "asset_name": ASSET_NAME,
+        "price_metrics": {
+            "mae": float(price_mae),
+            "rmse": float(price_rmse),
+            "r2": float(price_r2),
+            "error_pct": float(error_pct)
+        },
+        "return_metrics": {
+            "mae": float(rf_test_mae),
+            "r2": float(rf_test_r2)
+        },
+        "baseline_metrics": {
+            "mae": float(baseline_mae),
+            "r2": float(baseline_r2)
+        }
+    }
+    
+    with open(metrics_path, 'w') as f:
+        json.dump(metrics, f, indent=4)
+    print(f"   Saved metrics to: {metrics_path}")
+    
+    # Save to CSV
+    os.makedirs('../outputs/results', exist_ok=True)
+    results_df.to_csv('../outputs/results/prediction_results.csv', index=False)
+    print(f"\n   Results saved to: ../outputs/results/prediction_results.csv")
 
 
 # ================================================================================

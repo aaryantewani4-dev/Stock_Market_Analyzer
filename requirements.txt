@@ -12,9 +12,16 @@ yfinance==0.2.54
 pandas==2.2.2
 numpy==1.26.4
 
-# Machine Learning
+# Machine Learning & Model Serialization
 scikit-learn==1.4.2
+joblib==1.5.3
 
 # Visualization
 matplotlib==3.9.0
 seaborn==0.13.2
+
+# Web API & Server Framework
+fastapi==0.139.2
+uvicorn==0.51.0
+pydantic==2.13.4
+python-multipart==0.0.32

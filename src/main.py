@@ -1,0 +1,355 @@
+"""
+================================================================================
+FASTAPI BACKEND SERVER
+================================================================================
+Purpose: Expose the ML pipeline through an API and serve the React frontend.
+================================================================================
+"""
+
+import os
+import json
+import datetime
+from typing import Dict, Any
+import numpy as np
+import pandas as pd
+import uvicorn
+import yfinance as yf
+import joblib
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel
+
+# Import feature engineering utilities
+import inference_utils
+
+# Resolve paths
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MODELS_DIR = os.path.join(BASE_DIR, "models")
+FRONTEND_DIST_DIR = os.path.join(BASE_DIR, "frontend", "dist")
+
+app = FastAPI(
+    title="Stock Market Analyzer Live Demo API",
+    description="Minimal API exposing Random Forest regression predictions for AAPL and Bitcoin.",
+    version="1.0.0"
+)
+
+# Enable CORS for local development
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # Allow all origins for dev simplicity
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# In-memory cache for yfinance data
+# Key: (ticker, period)
+# Value: {"timestamp": datetime.datetime, "df": pd.DataFrame, "is_stale": bool}
+DATA_CACHE: Dict[tuple, Dict[str, Any]] = {}
+CACHE_EXPIRY_MINUTES = 15
+
+class PredictRequest(BaseModel):
+    ticker: str
+
+def normalize_ticker(ticker: str) -> str:
+    """Standardizes tickers into AAPL or BTC-USD."""
+    t = ticker.upper().strip()
+    if t in ["AAPL", "APPLE"]:
+        return "AAPL"
+    elif t in ["BTC", "BTC-USD", "BITCOIN"]:
+        return "BTC-USD"
+    else:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported ticker: '{ticker}'. We only support AAPL and BTC-USD."
+        )
+
+def load_local_csv(ticker: str) -> pd.DataFrame:
+    """
+    Robust local repository CSV parser.
+    Handles MultiIndex header rows, converts columns to correct numeric types,
+    and returns a standardized flat DataFrame matching yfinance output.
+    """
+    filename = "aaple_stock.csv" if ticker == "AAPL" else "bitcoin.csv"
+    path = os.path.join(BASE_DIR, "data", filename)
+    if not os.path.exists(path):
+        raise FileNotFoundError(f"Local repository CSV data not found at: {path}")
+        
+    df = pd.read_csv(path)
+    
+    if df.shape[0] > 0:
+        df_clean = df.copy()
+        date_col = df_clean.columns[0]
+        
+        # Strip any MultiIndex string rows (like 'Ticker' or 'Date')
+        df_clean = df_clean[~df_clean[date_col].isin(['Ticker', 'Date'])]
+        df_clean = df_clean.dropna(subset=[date_col])
+        
+        # Convert numeric columns
+        required = ['Close', 'High', 'Low', 'Open', 'Volume']
+        for col in required:
+            if col in df_clean.columns:
+                df_clean[col] = pd.to_numeric(df_clean[col], errors='coerce')
+                
+        df_clean = df_clean.dropna(subset=required)
+        df_clean = df_clean.rename(columns={date_col: 'Price'})
+        
+        # Format dates uniformly as string
+        df_clean['Price'] = pd.to_datetime(df_clean['Price']).dt.strftime('%Y-%m-%d')
+        
+        # Sort chronologically
+        df_clean = df_clean.sort_values('Price').reset_index(drop=True)
+        return df_clean[['Price', 'Close', 'High', 'Low', 'Open', 'Volume']]
+        
+    return df
+
+def fetch_data_with_cache(ticker: str, period: str = "1y") -> tuple:
+    """
+    Downloads data from yfinance with a 15-minute in-memory cache.
+    Falls back to local repository CSVs on rate-limit failure.
+    Returns (df, is_stale, data_source).
+    """
+    cache_key = (ticker, period)
+    now = datetime.datetime.now()
+    
+    # Check cache validity: ONLY hit cache if the cached entry is fresh (is_stale == False)
+    # If the entry is stale, we ALWAYS attempt a live fetch first to check if yfinance is back online
+    if cache_key in DATA_CACHE:
+        entry = DATA_CACHE[cache_key]
+        age_minutes = (now - entry["timestamp"]).total_seconds() / 60.0
+        if not entry.get("is_stale", False) and age_minutes < CACHE_EXPIRY_MINUTES:
+            print(f"[CACHE] Fresh cache hit for {ticker} (age: {age_minutes:.1f} mins)")
+            return entry["df"], False, "in-memory-cache"
+
+    # Fetch live data
+    print(f"[FETCH] Fetching live data for {ticker} from Yahoo Finance...")
+    try:
+        df = yf.download(ticker, period=period, progress=False)
+        
+        if df.empty:
+            raise ValueError(f"No data returned for {ticker}")
+            
+        # Clean multi-index headers if present
+        if isinstance(df.columns, pd.MultiIndex):
+            df.columns = df.columns.get_level_values(0)
+            
+        df = df.reset_index()
+        date_col = 'Date' if 'Date' in df.columns else df.columns[0]
+        df = df.rename(columns={date_col: 'Price'})
+        
+        # Standardize formats
+        required = ['Close', 'High', 'Low', 'Open', 'Volume']
+        for col in required:
+            if col not in df.columns:
+                raise ValueError(f"Missing column: {col}")
+            df[col] = df[col].astype(float)
+            
+        # Format Date as string
+        df['Price'] = pd.to_datetime(df['Price']).dt.strftime('%Y-%m-%d')
+        
+        # Save to cache
+        DATA_CACHE[cache_key] = {
+            "timestamp": now,
+            "df": df,
+            "is_stale": False
+        }
+        return df, False, "yfinance"
+        
+    except Exception as e:
+        print(f"[ERROR] Failed to fetch live data for {ticker}: {e}")
+        import traceback
+        traceback.print_exc()
+        
+        # Fallback 1: Return stale cache if available
+        if cache_key in DATA_CACHE:
+            print(f"[WARNING] Returning stale cache for {ticker}")
+            entry = DATA_CACHE[cache_key]
+            entry["is_stale"] = True
+            return entry["df"], True, "stale-cache"
+            
+        # Fallback 2: Load local repository CSV data (the offline fallback)
+        try:
+            print(f"[WARNING] Falling back to local offline CSV repository data for {ticker}...")
+            local_df = load_local_csv(ticker)
+            
+            # Save local_df to cache (as stale-cache) to prevent reading files on every request
+            DATA_CACHE[cache_key] = {
+                "timestamp": now,
+                "df": local_df,
+                "is_stale": True
+            }
+            return local_df, True, "local-csv"
+            
+        except Exception as csv_err:
+            print(f"[ERROR] Local CSV fallback failed for {ticker}: {csv_err}")
+            raise HTTPException(
+                status_code=503,
+                detail=f"Unable to fetch live stock data for {ticker} and local fallback failed. "
+                       f"Error: {str(e)} | CSV Error: {str(csv_err)}"
+            )
+
+@app.get("/api/metrics")
+def get_metrics(ticker: str = Query(..., description="AAPL or BTC-USD")):
+    try:
+        norm_ticker = normalize_ticker(ticker)
+    except HTTPException as e:
+        return JSONResponse(status_code=e.status_code, content={"detail": e.detail})
+        
+    prefix = "aapl" if norm_ticker == "AAPL" else "bitcoin"
+    metrics_file = os.path.join(MODELS_DIR, f"{prefix}_metrics.json")
+    
+    if not os.path.exists(metrics_file):
+        raise HTTPException(
+            status_code=404,
+            detail=f"Performance metrics not found for {norm_ticker}. Please run model training first."
+        )
+        
+    with open(metrics_file, "r") as f:
+        metrics = json.load(f)
+        
+    return metrics
+
+@app.get("/api/history")
+def get_history(
+    ticker: str = Query(..., description="AAPL or BTC-USD"),
+    days: int = Query(90, ge=5, le=365, description="Number of historical days to return")
+):
+    try:
+        norm_ticker = normalize_ticker(ticker)
+    except HTTPException as e:
+        return JSONResponse(status_code=e.status_code, content={"detail": e.detail})
+        
+    # Fetch data (1y covers 90 days and warmup)
+    df, is_stale, source = fetch_data_with_cache(norm_ticker, period="1y")
+    
+    # Sort and take latest N days
+    df_sorted = df.sort_values('Price')
+    df_slice = df_sorted.tail(days)
+    
+    # Convert to list of dicts for charting
+    history_list = []
+    for _, row in df_slice.iterrows():
+        history_list.append({
+            "date": str(row['Price']),
+            "open": float(row['Open']),
+            "high": float(row['High']),
+            "low": float(row['Low']),
+            "close": float(row['Close']),
+            "volume": int(row['Volume'])
+        })
+        
+    return {
+        "ticker": norm_ticker,
+        "is_stale": is_stale,
+        "data_source": source,
+        "days": len(history_list),
+        "history": history_list
+    }
+
+@app.post("/api/predict")
+def predict(request: PredictRequest):
+    try:
+        norm_ticker = normalize_ticker(request.ticker)
+    except HTTPException as e:
+        return JSONResponse(status_code=e.status_code, content={"detail": e.detail})
+        
+    # 1. Fetch historical data (1y ensures full technical indicator warm up)
+    df, is_stale, source = fetch_data_with_cache(norm_ticker, period="1y")
+    
+    # Sort chronologically
+    df_sorted = df.sort_values('Price').reset_index(drop=True)
+    
+    # Paths for model artifacts
+    prefix = "aapl" if norm_ticker == "AAPL" else "bitcoin"
+    model_path = os.path.join(MODELS_DIR, f"{prefix}_model.joblib")
+    scaler_path = os.path.join(MODELS_DIR, f"{prefix}_scaler.joblib")
+    
+    if not os.path.exists(model_path) or not os.path.exists(scaler_path):
+        raise HTTPException(
+            status_code=404,
+            detail=f"Model files not found for {norm_ticker}. Please run model training first."
+        )
+        
+    # 2. Run feature engineering and scale features for the latest day
+    try:
+        feature_vals, scaled_vector, latest_close, latest_date = inference_utils.get_latest_features(
+            df_sorted, scaler_path
+        )
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(
+            status_code=500,
+            detail=f"Feature engineering failed: {str(e)}"
+        )
+        
+    # 3. Load model and run inference
+    try:
+        model = joblib.load(model_path)
+        # Predict return %
+        predicted_return = float(model.predict([scaled_vector])[0])
+        # Convert return back to actual price
+        predicted_price = float(latest_close * (1 + predicted_return / 100))
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(
+            status_code=500,
+            detail=f"Model prediction failed: {str(e)}"
+        )
+        
+    status_message = "Success"
+    if is_stale:
+        status_message = f"Yahoo Finance rate-limited or offline. Showing stale prediction from cached date: {latest_date}"
+        
+    return {
+        "ticker": norm_ticker,
+        "predicted_price": predicted_price,
+        "predicted_return_pct": predicted_return,
+        "latest_close_price": latest_close,
+        "latest_date": latest_date,
+        "features": feature_vals,
+        "prediction_timestamp": datetime.datetime.now().isoformat(),
+        "is_live": not is_stale,
+        "status_message": status_message
+    }
+
+# ================================================================================
+# SERVE STATIC FRONTEND FILES (Option B: Combined Build)
+# ================================================================================
+
+# Try mounting the build static files if they exist
+if os.path.exists(FRONTEND_DIST_DIR):
+    print(f"[INFO] Mounting frontend static files from: {FRONTEND_DIST_DIR}")
+    
+    # Mount assets folder
+    assets_dir = os.path.join(FRONTEND_DIST_DIR, "assets")
+    if os.path.exists(assets_dir):
+        app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+        
+    # Catch-all route to serve the React index.html
+    @app.get("/{full_path:path}")
+    def serve_frontend(full_path: str):
+        # Prevent API routes from being intercepted by frontend catch-all
+        if full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="API route not found")
+            
+        index_file = os.path.join(FRONTEND_DIST_DIR, "index.html")
+        if os.path.exists(index_file):
+            return FileResponse(index_file)
+        return HTMLResponse(content="<h3>Frontend is building. Please refresh in a moment.</h3>", status_code=200)
+else:
+    print(f"[WARNING] Frontend build directory not found at {FRONTEND_DIST_DIR}. Serving API endpoints only.")
+    
+    @app.get("/")
+    def read_root():
+        return {
+            "message": "Stock Market Analyzer API is running.",
+            "endpoints": ["/api/metrics", "/api/history", "/api/predict"],
+            "note": "Frontend build folder not found. Run 'npm run build' inside the frontend/ directory first."
+        }
+
+if __name__ == "__main__":
+    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
