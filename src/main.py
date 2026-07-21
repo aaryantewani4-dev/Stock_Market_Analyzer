@@ -21,11 +21,20 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
+import sys
+import os
+
+# Resolve paths dynamically relative to this file's location
+SRC_DIR = os.path.dirname(os.path.abspath(__file__))
+BASE_DIR = os.path.dirname(SRC_DIR)
+
+# Ensure src/ directory is in Python path for root execution
+if SRC_DIR not in sys.path:
+    sys.path.insert(0, SRC_DIR)
+
 # Import feature engineering utilities
 import inference_utils
 
-# Resolve paths
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODELS_DIR = os.path.join(BASE_DIR, "models")
 FRONTEND_DIST_DIR = os.path.join(BASE_DIR, "frontend", "dist")
 
@@ -352,4 +361,5 @@ else:
         }
 
 if __name__ == "__main__":
-    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
+    app_module = "src.main:app" if os.path.exists("src") else "main:app"
+    uvicorn.run(app_module, host="0.0.0.0", port=8000, reload=True)
