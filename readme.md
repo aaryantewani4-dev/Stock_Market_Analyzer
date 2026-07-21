@@ -210,13 +210,6 @@ Day 2 price = actual_day1 × (1 + predicted_return)
 
 ---
 
-## 📄 Documentation
-
-- [Data Documentation](data/README.md)
-- [Technical Report](PROJECT_REPORT.md)
-
----
-
 ## 👤 Author
 - GitHub: [@Github](https://github.com/aaryantewani4-dev)
 - LinkedIn: [@LinkedIn](https://www.linkedin.com/in/aaryan-tewani-9200702b5/)
