@@ -121,6 +121,31 @@ def load_local_csv(ticker: str) -> pd.DataFrame:
         
     return df
 
+def fetch_binance_btc() -> pd.DataFrame:
+    """
+    Downloads live daily klines for BTCUSDT from Binance API.
+    Binance has no IP blocks on Render and is unauthenticated.
+    """
+    url = "https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1d&limit=365"
+    response = requests.get(url, timeout=10)
+    if response.status_code != 200:
+        raise ValueError(f"Binance API returned status code {response.status_code}")
+        
+    data = response.json()
+    rows = []
+    for item in data:
+        date_str = pd.to_datetime(item[0], unit='ms').strftime('%Y-%m-%d')
+        rows.append({
+            "Price": date_str,
+            "Open": float(item[1]),
+            "High": float(item[2]),
+            "Low": float(item[3]),
+            "Close": float(item[4]),
+            "Volume": float(item[5])
+        })
+    df = pd.DataFrame(rows)
+    return df[['Price', 'Close', 'High', 'Low', 'Open', 'Volume']]
+
 def fetch_data_with_cache(ticker: str, period: str = "1y") -> tuple:
     """
     Downloads data from yfinance with a 15-minute in-memory cache.
@@ -177,6 +202,21 @@ def fetch_data_with_cache(ticker: str, period: str = "1y") -> tuple:
         print(f"[ERROR] Failed to fetch live data for {ticker}: {e}")
         import traceback
         traceback.print_exc()
+        
+        # Fallback 0: For BTC-USD, try downloading live from Binance API to bypass yfinance rate-limiting
+        if ticker == "BTC-USD":
+            try:
+                print(f"[WARNING] yfinance rate-limited for BTC-USD. Trying live Binance API fallback...")
+                df_binance = fetch_binance_btc()
+                DATA_CACHE[cache_key] = {
+                    "timestamp": now,
+                    "df": df_binance,
+                    "is_stale": False
+                }
+                print(f"[FETCH] Binance fallback successful for BTC-USD. Live mode active.")
+                return df_binance, False, "binance-api"
+            except Exception as binance_err:
+                print(f"[ERROR] Binance fallback failed for BTC-USD: {binance_err}")
         
         # Fallback 1: Return stale cache if available
         if cache_key in DATA_CACHE:
