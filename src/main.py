@@ -45,8 +45,9 @@ import inference_utils
 MODELS_DIR = os.path.join(BASE_DIR, "models")
 FRONTEND_DIST_DIR = os.path.join(BASE_DIR, "frontend", "dist")
 
-# Check for optional Alpha Vantage API key for live US stock data on cloud platforms
+# Check for optional API keys for live US stock data on cloud platforms
 ALPHA_VANTAGE_KEY = os.environ.get("ALPHA_VANTAGE_KEY", "").strip()
+POLYGON_KEY = os.environ.get("POLYGON_KEY", "").strip()
 
 app = FastAPI(
     title="Stock Market Analyzer Live Demo API",
@@ -181,6 +182,39 @@ def fetch_alphavantage_aapl(api_key: str) -> pd.DataFrame:
     df = df.sort_values('Price').reset_index(drop=True)
     return df[['Price', 'Close', 'High', 'Low', 'Open', 'Volume']]
 
+def fetch_polygon_aapl(api_key: str) -> pd.DataFrame:
+    """
+    Downloads live daily prices for AAPL from Polygon.io API.
+    Bypasses yfinance datacenter IP blocks. Free tier allows 5 requests/minute with no daily limit.
+    """
+    import datetime
+    end_date = datetime.date.today().strftime('%Y-%m-%d')
+    start_date = (datetime.date.today() - datetime.timedelta(days=730)).strftime('%Y-%m-%d')
+    
+    url = f"https://api.polygon.io/v2/aggs/ticker/AAPL/range/1/day/{start_date}/{end_date}?adjusted=true&sort=asc&limit=5000&apiKey={api_key}"
+    response = requests.get(url, timeout=10)
+    if response.status_code != 200:
+        raise ValueError(f"Polygon API returned status code {response.status_code}")
+        
+    data = response.json()
+    if "results" not in data or not data["results"]:
+        raise ValueError(f"Invalid Polygon response or no results: {data}")
+        
+    rows = []
+    for bar in data["results"]:
+        date_str = pd.to_datetime(bar["t"], unit='ms').strftime('%Y-%m-%d')
+        rows.append({
+            "Price": date_str,
+            "Open": float(bar["o"]),
+            "High": float(bar["h"]),
+            "Low": float(bar["l"]),
+            "Close": float(bar["c"]),
+            "Volume": float(bar["v"])
+        })
+    df = pd.DataFrame(rows)
+    df = df.sort_values('Price').reset_index(drop=True)
+    return df[['Price', 'Close', 'High', 'Low', 'Open', 'Volume']]
+
 def fetch_data_with_cache(ticker: str, period: str = "1y") -> tuple:
     """
     Downloads data from yfinance with a 15-minute in-memory cache.
@@ -253,7 +287,22 @@ def fetch_data_with_cache(ticker: str, period: str = "1y") -> tuple:
             except Exception as binance_err:
                 print(f"[ERROR] Binance fallback failed for BTC-USD: {binance_err}")
                 
-        # Fallback 0.5: For AAPL, try live Alpha Vantage API fallback if key is configured
+        # Fallback 0.5: For AAPL, try live Polygon.io API fallback if key is configured
+        elif ticker == "AAPL" and POLYGON_KEY:
+            try:
+                print(f"[WARNING] yfinance rate-limited for AAPL. Trying live Polygon.io API fallback...")
+                df_poly = fetch_polygon_aapl(POLYGON_KEY)
+                DATA_CACHE[cache_key] = {
+                    "timestamp": now,
+                    "df": df_poly,
+                    "is_stale": False
+                }
+                print(f"[FETCH] Polygon fallback successful for AAPL. Live mode active.")
+                return df_poly, False, "polygon-api"
+            except Exception as poly_err:
+                print(f"[ERROR] Polygon fallback failed for AAPL: {poly_err}")
+                
+        # Fallback 0.6: For AAPL, try live Alpha Vantage API fallback if key is configured
         elif ticker == "AAPL" and ALPHA_VANTAGE_KEY:
             try:
                 print(f"[WARNING] yfinance rate-limited for AAPL. Trying live Alpha Vantage API fallback...")
