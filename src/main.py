@@ -20,6 +20,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
+import requests
+
+# Create a browser-impersonating requests Session for yfinance to bypass bot detection on Render
+YF_SESSION = requests.Session()
+YF_SESSION.headers.update({
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+})
 
 import sys
 import os
@@ -135,7 +142,7 @@ def fetch_data_with_cache(ticker: str, period: str = "1y") -> tuple:
     # Fetch live data
     print(f"[FETCH] Fetching live data for {ticker} from Yahoo Finance...")
     try:
-        df = yf.download(ticker, period=period, progress=False)
+        df = yf.download(ticker, period=period, progress=False, session=YF_SESSION)
         
         if df.empty:
             raise ValueError(f"No data returned for {ticker}")
