@@ -45,6 +45,9 @@ import inference_utils
 MODELS_DIR = os.path.join(BASE_DIR, "models")
 FRONTEND_DIST_DIR = os.path.join(BASE_DIR, "frontend", "dist")
 
+# Check for optional Alpha Vantage API key for live US stock data on cloud platforms
+ALPHA_VANTAGE_KEY = os.environ.get("ALPHA_VANTAGE_KEY", "").strip()
+
 app = FastAPI(
     title="Stock Market Analyzer Live Demo API",
     description="Minimal API exposing Random Forest regression predictions for AAPL and Bitcoin.",
@@ -146,6 +149,38 @@ def fetch_binance_btc() -> pd.DataFrame:
     df = pd.DataFrame(rows)
     return df[['Price', 'Close', 'High', 'Low', 'Open', 'Volume']]
 
+def fetch_alphavantage_aapl(api_key: str) -> pd.DataFrame:
+    """
+    Downloads live daily prices for AAPL from Alpha Vantage API.
+    Bypasses yfinance datacenter IP blocks.
+    """
+    url = f"https://www.alphavantage.co/query?function=TIME_SERIES_DAILY&symbol=AAPL&apikey={api_key}"
+    response = requests.get(url, timeout=10)
+    if response.status_code != 200:
+        raise ValueError(f"Alpha Vantage API returned status code {response.status_code}")
+        
+    data = response.json()
+    if "Time Series (Daily)" not in data:
+        if "Note" in data:
+            raise ValueError(f"Alpha Vantage API rate limit: {data['Note']}")
+        raise ValueError(f"Invalid Alpha Vantage response structure: {data}")
+        
+    ts = data["Time Series (Daily)"]
+    rows = []
+    for date_str, bar in ts.items():
+        rows.append({
+            "Price": date_str,
+            "Open": float(bar["1. open"]),
+            "High": float(bar["2. high"]),
+            "Low": float(bar["3. low"]),
+            "Close": float(bar["4. close"]),
+            "Volume": float(bar["5. volume"])
+        })
+    df = pd.DataFrame(rows)
+    # Sort chronologically (Alpha Vantage returns latest first)
+    df = df.sort_values('Price').reset_index(drop=True)
+    return df[['Price', 'Close', 'High', 'Low', 'Open', 'Volume']]
+
 def fetch_data_with_cache(ticker: str, period: str = "1y") -> tuple:
     """
     Downloads data from yfinance with a 15-minute in-memory cache.
@@ -217,6 +252,21 @@ def fetch_data_with_cache(ticker: str, period: str = "1y") -> tuple:
                 return df_binance, False, "binance-api"
             except Exception as binance_err:
                 print(f"[ERROR] Binance fallback failed for BTC-USD: {binance_err}")
+                
+        # Fallback 0.5: For AAPL, try live Alpha Vantage API fallback if key is configured
+        elif ticker == "AAPL" and ALPHA_VANTAGE_KEY:
+            try:
+                print(f"[WARNING] yfinance rate-limited for AAPL. Trying live Alpha Vantage API fallback...")
+                df_av = fetch_alphavantage_aapl(ALPHA_VANTAGE_KEY)
+                DATA_CACHE[cache_key] = {
+                    "timestamp": now,
+                    "df": df_av,
+                    "is_stale": False
+                }
+                print(f"[FETCH] Alpha Vantage fallback successful for AAPL. Live mode active.")
+                return df_av, False, "alphavantage-api"
+            except Exception as av_err:
+                print(f"[ERROR] Alpha Vantage fallback failed for AAPL: {av_err}")
         
         # Fallback 1: Return stale cache if available
         if cache_key in DATA_CACHE:
