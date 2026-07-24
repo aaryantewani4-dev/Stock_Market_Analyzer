@@ -125,29 +125,35 @@ def load_local_csv(ticker: str) -> pd.DataFrame:
         
     return df
 
-def fetch_binance_btc() -> pd.DataFrame:
+def fetch_coinbase_btc() -> pd.DataFrame:
     """
-    Downloads live daily klines for BTCUSDT from Binance API.
-    Binance has no IP blocks on Render and is unauthenticated.
+    Downloads live daily candles for BTC-USD from Coinbase Exchange API.
+    Bypasses yfinance datacenter IP blocks. Coinbase is US-based and has no geographic blocks on Render.
     """
-    url = "https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1d&limit=365"
-    response = requests.get(url, timeout=10)
+    url = "https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=86400"
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+    }
+    response = requests.get(url, headers=headers, timeout=10)
     if response.status_code != 200:
-        raise ValueError(f"Binance API returned status code {response.status_code}")
+        raise ValueError(f"Coinbase API returned status code {response.status_code}")
         
     data = response.json()
+    # Coinbase returns list of lists: [time, low, high, open, close, volume]
     rows = []
     for item in data:
-        date_str = pd.to_datetime(item[0], unit='ms').strftime('%Y-%m-%d')
+        date_str = pd.to_datetime(item[0], unit='s').strftime('%Y-%m-%d')
         rows.append({
             "Price": date_str,
-            "Open": float(item[1]),
+            "Low": float(item[1]),
             "High": float(item[2]),
-            "Low": float(item[3]),
+            "Open": float(item[3]),
             "Close": float(item[4]),
             "Volume": float(item[5])
         })
     df = pd.DataFrame(rows)
+    # Sort chronologically (Coinbase returns latest first)
+    df = df.sort_values('Price').reset_index(drop=True)
     return df[['Price', 'Close', 'High', 'Low', 'Open', 'Volume']]
 
 def fetch_alphavantage_aapl(api_key: str) -> pd.DataFrame:
@@ -272,20 +278,20 @@ def fetch_data_with_cache(ticker: str, period: str = "1y") -> tuple:
         import traceback
         traceback.print_exc()
         
-        # Fallback 0: For BTC-USD, try downloading live from Binance API to bypass yfinance rate-limiting
+        # Fallback 0: For BTC-USD, try downloading live from Coinbase API to bypass yfinance rate-limiting
         if ticker == "BTC-USD":
             try:
-                print(f"[WARNING] yfinance rate-limited for BTC-USD. Trying live Binance API fallback...")
-                df_binance = fetch_binance_btc()
+                print(f"[WARNING] yfinance rate-limited for BTC-USD. Trying live Coinbase API fallback...")
+                df_coinbase = fetch_coinbase_btc()
                 DATA_CACHE[cache_key] = {
                     "timestamp": now,
-                    "df": df_binance,
+                    "df": df_coinbase,
                     "is_stale": False
                 }
-                print(f"[FETCH] Binance fallback successful for BTC-USD. Live mode active.")
-                return df_binance, False, "binance-api"
-            except Exception as binance_err:
-                print(f"[ERROR] Binance fallback failed for BTC-USD: {binance_err}")
+                print(f"[FETCH] Coinbase fallback successful for BTC-USD. Live mode active.")
+                return df_coinbase, False, "coinbase-api"
+            except Exception as coinbase_err:
+                print(f"[ERROR] Coinbase fallback failed for BTC-USD: {coinbase_err}")
                 
         # Fallback 0.5: For AAPL, try live Polygon.io API fallback if key is configured
         elif ticker == "AAPL" and POLYGON_KEY:
