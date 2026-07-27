@@ -129,10 +129,11 @@ def get_latest_features(raw_df: pd.DataFrame, scaler_path: str):
     else:
         scaler = scaler_path
     
-    # Convert feature dictionary to ordered list
+    # Convert feature dictionary to ordered list and create DataFrame to avoid sklearn feature names warning
     ordered_vals = [feature_vals[col] for col in FEATURE_COLUMNS]
+    df_features = pd.DataFrame([ordered_vals], columns=FEATURE_COLUMNS)
     
     # Scale the vector
-    scaled_vector = scaler.transform([ordered_vals])[0]
+    scaled_vector = scaler.transform(df_features)[0]
     
     return feature_vals, scaled_vector, latest_close, latest_date

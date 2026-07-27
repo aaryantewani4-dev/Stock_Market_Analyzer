@@ -84,6 +84,17 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+@app.on_event("startup")
+def preload_models():
+    """Preloads the ML models and scalers into memory when the server starts up."""
+    print("[STARTUP] Preloading models and scalers into memory...")
+    for ticker in ["AAPL", "BTC-USD"]:
+        try:
+            get_model_and_scaler(ticker)
+            print(f"[STARTUP] Successfully preloaded model and scaler for {ticker}")
+        except Exception as e:
+            print(f"[STARTUP] Error preloading model for {ticker}: {e}")
+
 # In-memory cache for yfinance data
 # Key: (ticker, period)
 # Value: {"timestamp": datetime.datetime, "df": pd.DataFrame, "is_stale": bool}
