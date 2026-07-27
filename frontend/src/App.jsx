@@ -318,150 +318,155 @@ export default function App() {
 
       {/* Main Grid Layout */}
       <div className="dashboard-layout">
-        {/* Left Column: Visualizations & Metrics */}
-        <div>
-          <div className="panel">
-            <h3>90-Day Closing Prices</h3>
-            {loadingHistory ? (
-              <div style={{ height: 250, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>
-                Loading historical data...
-              </div>
-            ) : (
-              <MinimalChart history={history} prediction={prediction} />
-            )}
-          </div>
+        {/* Panel 1: Chart (Visualizations) */}
+        <div className="panel chart-panel">
+          <h3>90-Day Closing Prices</h3>
+          {loadingHistory ? (
+            <div style={{ height: 250, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>
+              Loading historical data...
+            </div>
+          ) : (
+            <MinimalChart history={history} prediction={prediction} />
+          )}
+        </div>
 
-          <div className="panel">
-            <h3>Model Performance Summary</h3>
-            {loadingMetrics ? (
-              <div style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>Loading model evaluations...</div>
-            ) : metrics ? (
-              <div>
-                <p style={{ fontSize: '0.95rem', color: 'var(--text-muted)', marginBottom: '1.5rem' }}>
-                  Metrics evaluated chronologically on future test sets (80/20 chronological split). Out-of-sample R² scores for asset returns are naturally near 0 or slightly negative; the price metrics are reconstructed using today's actual close.
-                </p>
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Metric</th>
-                      <th>Value</th>
-                      <th>Interpretation</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td>Price R²</td>
-                      <td className="mono">{metrics.price_metrics.r2.toFixed(4)}</td>
-                      <td>Percent of out-of-sample price variance explained by prediction</td>
-                    </tr>
-                    <tr>
-                      <td>Price MAE</td>
-                      <td className="mono">${metrics.price_metrics.mae.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                      <td>Average absolute prediction error on daily prices</td>
-                    </tr>
-                    <tr>
-                      <td>Price RMSE</td>
-                      <td className="mono">${metrics.price_metrics.rmse.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                      <td>Root mean squared error, penalizing larger deviations</td>
-                    </tr>
-                    <tr>
-                      <td>Error %</td>
-                      <td className="mono">{metrics.price_metrics.error_pct.toFixed(2)}%</td>
-                      <td>Average prediction error relative to the average price</td>
-                    </tr>
-                    <tr>
-                      <td>Return R²</td>
-                      <td className="mono">{metrics.return_metrics.r2.toFixed(4)}</td>
-                      <td>Out-of-sample R² score on returns (normal to be near 0)</td>
-                    </tr>
-                  </tbody>
-                </table>
+        {/* Panel 2: Live Prediction Panel */}
+        <div className="panel prediction-panel">
+          <h3>Prediction Panel</h3>
+          <div className="prediction-card">
+            <div>
+              <span className="prediction-meta">
+                {loadingPredict ? 'Inference in progress...' : prediction ? `Inference target: ${prediction.ticker}` : 'No prediction run'}
+              </span>
+              
+              {loadingPredict ? (
+                <div className="prediction-loading-container">
+                  <div className="prediction-spinner"></div>
+                  <span className="prediction-loading-text">Computing feature vectors & running Random Forest regressor...</span>
+                </div>
+              ) : prediction ? (
+                <>
+                  <div className="predicted-price">
+                    ${prediction.predicted_price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </div>
+                  <div className={`predicted-return ${prediction.predicted_return_pct >= 0 ? 'positive' : 'negative'}`}>
+                    {prediction.predicted_return_pct >= 0 ? '+' : ''}
+                    {prediction.predicted_return_pct.toFixed(4)}% Return
+                  </div>
+                </>
+              ) : (
+                <div style={{ margin: '2rem 0', fontFamily: 'var(--font-serif)', fontStyle: 'italic', color: 'var(--text-muted)' }}>
+                  Select an asset and click "Predict Next Day" to compute feature vectors and execute the model.
+                </div>
+              )}
+            </div>
 
-                <h3 style={{ marginTop: '2.5rem' }}>Model vs. Naive Baseline</h3>
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Model Configuration</th>
-                      <th>Price MAE</th>
-                      <th>Price R²</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td>Our Random Forest Regressor</td>
-                      <td className="mono">${metrics.price_metrics.mae.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                      <td className="mono">{metrics.price_metrics.r2.toFixed(4)}</td>
-                    </tr>
-                    <tr>
-                      <td>Naive Baseline (Tomorrow = Today)</td>
-                      <td className="mono">${metrics.baseline_metrics.mae.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                      <td className="mono">{metrics.baseline_metrics.r2.toFixed(4)}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <div style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>No performance metrics loaded.</div>
-            )}
+            <div className="prediction-meta" style={{ borderTop: '1px solid var(--border-color)', paddingTop: '1.2rem', marginTop: '1rem' }}>
+              {loadingPredict ? (
+                <div>Executing model pipeline...</div>
+              ) : prediction ? (
+                <>
+                  <div>Last Close Price: ${prediction.latest_close_price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+                  <div>Data Date: {prediction.latest_date}</div>
+                  <div style={{ fontSize: '0.75rem', marginTop: '0.5rem' }}>
+                    Computed: {new Date(prediction.prediction_timestamp).toLocaleTimeString()}
+                  </div>
+                </>
+              ) : (
+                <div>Ready for next-day execution.</div>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Right Column: Sidebar, Live Prediction Panel & Personal Note */}
-        <div>
-          <div className="panel">
-            <h3>Prediction Panel</h3>
-            <div className="prediction-card">
-              <div>
-                <span className="prediction-meta">
-                  {prediction ? `Inference target: ${prediction.ticker}` : 'No prediction run'}
-                </span>
-                
-                {prediction ? (
-                  <>
-                    <div className="predicted-price">
-                      ${prediction.predicted_price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </div>
-                    <div className={`predicted-return ${prediction.predicted_return_pct >= 0 ? 'positive' : 'negative'}`}>
-                      {prediction.predicted_return_pct >= 0 ? '+' : ''}
-                      {prediction.predicted_return_pct.toFixed(4)}% Return
-                    </div>
-                  </>
-                ) : (
-                  <div style={{ margin: '2rem 0', fontFamily: 'var(--font-serif)', fontStyle: 'italic', color: 'var(--text-muted)' }}>
-                    Select an asset and click "Predict Next Day" to compute feature vectors and execute the model.
-                  </div>
-                )}
-              </div>
+        {/* Panel 3: Metrics & Evaluations */}
+        <div className="panel performance-panel">
+          <h3>Model Performance Summary</h3>
+          {loadingMetrics ? (
+            <div style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>Loading model evaluations...</div>
+          ) : metrics ? (
+            <div>
+              <p style={{ fontSize: '0.95rem', color: 'var(--text-muted)', marginBottom: '1.5rem' }}>
+                Metrics evaluated chronologically on future test sets (80/20 chronological split). Out-of-sample R² scores for asset returns are naturally near 0 or slightly negative; the price metrics are reconstructed using today's actual close.
+              </p>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Metric</th>
+                    <th>Value</th>
+                    <th>Interpretation</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>Price R²</td>
+                    <td className="mono">{metrics.price_metrics.r2.toFixed(4)}</td>
+                    <td>Percent of out-of-sample price variance explained by prediction</td>
+                  </tr>
+                  <tr>
+                    <td>Price MAE</td>
+                    <td className="mono">${metrics.price_metrics.mae.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                    <td>Average absolute prediction error on daily prices</td>
+                  </tr>
+                  <tr>
+                    <td>Price RMSE</td>
+                    <td className="mono">${metrics.price_metrics.rmse.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                    <td>Root mean squared error, penalizing larger deviations</td>
+                  </tr>
+                  <tr>
+                    <td>Error %</td>
+                    <td className="mono">{metrics.price_metrics.error_pct.toFixed(2)}%</td>
+                    <td>Average prediction error relative to the average price</td>
+                  </tr>
+                  <tr>
+                    <td>Return R²</td>
+                    <td className="mono">{metrics.return_metrics.r2.toFixed(4)}</td>
+                    <td>Out-of-sample R² score on returns (normal to be near 0)</td>
+                  </tr>
+                </tbody>
+              </table>
 
-              <div className="prediction-meta" style={{ borderTop: '1px solid var(--border-color)', paddingTop: '1.2rem', marginTop: '1rem' }}>
-                {prediction ? (
-                  <>
-                    <div>Last Close Price: ${prediction.latest_close_price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
-                    <div>Data Date: {prediction.latest_date}</div>
-                    <div style={{ fontSize: '0.75rem', marginTop: '0.5rem' }}>
-                      Computed: {new Date(prediction.prediction_timestamp).toLocaleTimeString()}
-                    </div>
-                  </>
-                ) : (
-                  <div>Ready for next-day execution.</div>
-                )}
-              </div>
+              <h3 style={{ marginTop: '2.5rem' }}>Model vs. Naive Baseline</h3>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Model Configuration</th>
+                    <th>Price MAE</th>
+                    <th>Price R²</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>Our Random Forest Regressor</td>
+                    <td className="mono">${metrics.price_metrics.mae.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                    <td className="mono">{metrics.price_metrics.r2.toFixed(4)}</td>
+                  </tr>
+                  <tr>
+                    <td>Naive Baseline (Tomorrow = Today)</td>
+                    <td className="mono">${metrics.baseline_metrics.mae.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                    <td className="mono">{metrics.baseline_metrics.r2.toFixed(4)}</td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
-          </div>
+          ) : (
+            <div style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>No performance metrics loaded.</div>
+          )}
+        </div>
 
-          <div className="panel" style={{ marginTop: '2.5rem' }}>
-            <h3>A Note on Randomness</h3>
-            <div className="first-person-note">
-              <p>
-                I built this project to analyze the predictability of financial assets. The model uses 15 technical indicators (Moving Average Ratios, RSI, momentum, volatility, and volume dynamics) engineered from Yahoo Finance daily bars.
-              </p>
-              <p>
-                Rather than predicting absolute prices—which causes compound errors and overfits easily—the Random Forest predicts <strong>daily percentage returns</strong>. Price targets are reconstructed using today's actual close price.
-              </p>
-              <p>
-                As seen in the metrics table, the model runs close to the naive "tomorrow = today" baseline (where tomorrow's prediction is just today's price). In fact, the naive model occasionally beats it. This is standard in quantitative finance. Beating a persistence baseline is extremely difficult because financial markets are highly autocorrelated, and daily returns are predominantly noise. The model is presented here honestly, as a warning against overfitting backtests and as a benchmark of real-market random walks.
-              </p>
-            </div>
+        {/* Panel 4: Personal Note */}
+        <div className="panel note-panel">
+          <h3>A Note on Randomness</h3>
+          <div className="first-person-note">
+            <p>
+              I built this project to analyze the predictability of financial assets. The model uses 15 technical indicators (Moving Average Ratios, RSI, momentum, volatility, and volume dynamics) engineered from Yahoo Finance daily bars.
+            </p>
+            <p>
+              Rather than predicting absolute prices—which causes compound errors and overfits easily—the Random Forest predicts <strong>daily percentage returns</strong>. Price targets are reconstructed using today's actual close price.
+            </p>
+            <p>
+              As seen in the metrics table, the model runs close to the naive "tomorrow = today" baseline (where tomorrow's prediction is just today's price). In fact, the naive model occasionally beats it. This is standard in quantitative finance. Beating a persistence baseline is extremely difficult because financial markets are highly autocorrelated, and daily returns are predominantly noise. The model is presented here honestly, as a warning against overfitting backtests and as a benchmark of real-market random walks.
+            </p>
           </div>
         </div>
       </div>

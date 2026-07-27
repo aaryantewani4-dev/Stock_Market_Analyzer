@@ -49,6 +49,26 @@ FRONTEND_DIST_DIR = os.path.join(BASE_DIR, "frontend", "dist")
 ALPHA_VANTAGE_KEY = os.environ.get("ALPHA_VANTAGE_KEY", "").strip()
 POLYGON_KEY = os.environ.get("POLYGON_KEY", "").strip()
 
+# Cache loaded models and scalers in memory to prevent heavy disk I/O on every prediction request
+MODEL_CACHE = {}
+
+def get_model_and_scaler(ticker: str):
+    """Loads and caches the model and scaler in memory."""
+    prefix = "aapl" if ticker == "AAPL" else "bitcoin"
+    if prefix not in MODEL_CACHE:
+        model_path = os.path.join(MODELS_DIR, f"{prefix}_model.joblib")
+        scaler_path = os.path.join(MODELS_DIR, f"{prefix}_scaler.joblib")
+        
+        if not os.path.exists(model_path) or not os.path.exists(scaler_path):
+            raise FileNotFoundError(f"Model or Scaler file not found for {ticker}")
+            
+        print(f"[INFO] Loading model and scaler for {ticker} into memory...")
+        MODEL_CACHE[prefix] = {
+            "model": joblib.load(model_path),
+            "scaler": joblib.load(scaler_path)
+        }
+    return MODEL_CACHE[prefix]["model"], MODEL_CACHE[prefix]["scaler"]
+
 app = FastAPI(
     title="Stock Market Analyzer Live Demo API",
     description="Minimal API exposing Random Forest regression predictions for AAPL and Bitcoin.",
@@ -422,21 +442,24 @@ def predict(request: PredictRequest):
     # Sort chronologically
     df_sorted = df.sort_values('Price').reset_index(drop=True)
     
-    # Paths for model artifacts
-    prefix = "aapl" if norm_ticker == "AAPL" else "bitcoin"
-    model_path = os.path.join(MODELS_DIR, f"{prefix}_model.joblib")
-    scaler_path = os.path.join(MODELS_DIR, f"{prefix}_scaler.joblib")
-    
-    if not os.path.exists(model_path) or not os.path.exists(scaler_path):
+    # 2. Get preloaded model and scaler from memory cache
+    try:
+        model, scaler = get_model_and_scaler(norm_ticker)
+    except FileNotFoundError as fnf:
         raise HTTPException(
             status_code=404,
-            detail=f"Model files not found for {norm_ticker}. Please run model training first."
+            detail=str(fnf)
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to load model/scaler: {str(e)}"
         )
         
-    # 2. Run feature engineering and scale features for the latest day
+    # 3. Run feature engineering and scale features for the latest day
     try:
         feature_vals, scaled_vector, latest_close, latest_date = inference_utils.get_latest_features(
-            df_sorted, scaler_path
+            df_sorted, scaler
         )
     except Exception as e:
         import traceback
@@ -446,9 +469,8 @@ def predict(request: PredictRequest):
             detail=f"Feature engineering failed: {str(e)}"
         )
         
-    # 3. Load model and run inference
+    # 4. Run inference
     try:
-        model = joblib.load(model_path)
         # Predict return %
         predicted_return = float(model.predict([scaled_vector])[0])
         # Convert return back to actual price
@@ -513,5 +535,4 @@ else:
         }
 
 if __name__ == "__main__":
-    app_module = "src.main:app" if os.path.exists("src") else "main:app"
-    uvicorn.run(app_module, host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)

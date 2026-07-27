@@ -122,10 +122,12 @@ def get_latest_features(raw_df: pd.DataFrame, scaler_path: str):
                          f"Please supply a longer historical period for warmup.")
                          
     # Scale features
-    if not os.path.exists(scaler_path):
-        raise FileNotFoundError(f"Scaler not found at: {scaler_path}. Have you run model training?")
-        
-    scaler = joblib.load(scaler_path)
+    if isinstance(scaler_path, str):
+        if not os.path.exists(scaler_path):
+            raise FileNotFoundError(f"Scaler not found at: {scaler_path}. Have you run model training?")
+        scaler = joblib.load(scaler_path)
+    else:
+        scaler = scaler_path
     
     # Convert feature dictionary to ordered list
     ordered_vals = [feature_vals[col] for col in FEATURE_COLUMNS]
