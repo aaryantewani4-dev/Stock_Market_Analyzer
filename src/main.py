@@ -183,6 +183,8 @@ def fetch_coinbase_btc() -> pd.DataFrame:
             "Volume": float(item[5])
         })
     df = pd.DataFrame(rows)
+    # Filter out any rows containing NaN values in critical columns
+    df = df.dropna(subset=['Open', 'High', 'Low', 'Close', 'Volume'])
     # Sort chronologically (Coinbase returns latest first)
     df = df.sort_values('Price').reset_index(drop=True)
     return df[['Price', 'Close', 'High', 'Low', 'Open', 'Volume']]
@@ -215,6 +217,8 @@ def fetch_alphavantage_aapl(api_key: str) -> pd.DataFrame:
             "Volume": float(bar["5. volume"])
         })
     df = pd.DataFrame(rows)
+    # Filter out any rows containing NaN values in critical columns
+    df = df.dropna(subset=['Open', 'High', 'Low', 'Close', 'Volume'])
     # Sort chronologically (Alpha Vantage returns latest first)
     df = df.sort_values('Price').reset_index(drop=True)
     return df[['Price', 'Close', 'High', 'Low', 'Open', 'Volume']]
@@ -249,6 +253,8 @@ def fetch_polygon_aapl(api_key: str) -> pd.DataFrame:
             "Volume": float(bar["v"])
         })
     df = pd.DataFrame(rows)
+    # Filter out any rows containing NaN values in critical columns
+    df = df.dropna(subset=['Open', 'High', 'Low', 'Close', 'Volume'])
     df = df.sort_values('Price').reset_index(drop=True)
     return df[['Price', 'Close', 'High', 'Low', 'Open', 'Volume']]
 
@@ -295,6 +301,9 @@ def fetch_data_with_cache(ticker: str, period: str = "1y") -> tuple:
             
         # Format Date as string
         df['Price'] = pd.to_datetime(df['Price']).dt.strftime('%Y-%m-%d')
+        
+        # Filter out any rows containing NaN values in critical columns
+        df = df.dropna(subset=required)
         
         # Save to cache
         DATA_CACHE[cache_key] = {
