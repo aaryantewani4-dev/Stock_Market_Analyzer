@@ -1,8 +1,10 @@
 # 📈 Stock Market Analyzer
 
-A machine learning project that predicts **Apple (AAPL)** stock prices and **Bitcoin (BTC-USD)** prices using Random Forest regression.
+A machine learning project that predicts next-day percentage returns for **Apple (AAPL)** and **Bitcoin (BTC-USD)** using Random Forest regression, then converts them to price predictions and evaluates them against a naive baseline.
 
-**Final Performance:** R² = 0.9698 | MAE = $2.69 | Error = 1.16% of avg price
+**Result:** Next-day return R² ≈ -0.03 (AAPL) and -0.02 (BTC-USD). The model does not beat a naive "tomorrow = today" baseline, which is a realistic outcome for daily stock returns.
+
+**Live demo:** https://stock-market-analyzer-tr5q.onrender.com/
 
 ![Python](https://img.shields.io/badge/Python-3.8%2B-blue)
 ![scikit-learn](https://img.shields.io/badge/scikit--learn-1.4.2-orange)
@@ -12,7 +14,7 @@ A machine learning project that predicts **Apple (AAPL)** stock prices and **Bit
 
 ## 🎯 Project Overview
 
-This project builds a complete machine learning pipeline to predict next-day stock and cryptocurrency prices:
+This project builds a complete machine learning pipeline to predict next-day returns for stocks and cryptocurrency, then converts them to price predictions:
 
 - Downloads historical price data using `yfinance`
 - Engineers 15 technical indicators as model features
@@ -24,22 +26,21 @@ This project builds a complete machine learning pipeline to predict next-day sto
 
 ## 📊 Results
 
-| Metric | Value | Interpretation |
-|--------|-------|----------------|
-| Price R² | 0.9698 | 96.98% variance explained |
-| Price MAE | $2.69 | Average prediction error |
-| Price RMSE | $4.00 | Root mean squared error |
-| Error % | 1.16% | Error as % of avg price |
-| Return R² | -0.03 | Normal for stock returns |
+| Asset | Return MAE | Return R² | Price MAE | Price R² |
+| ----- | ---------- | --------- | --------- | -------- |
+| AAPL  | 1.20 pts   | -0.032    | $2.68     | 0.9698   |
+| BTC   | 1.64 pts   | -0.017    | $1,582    | 0.9707   |
+
+Return R² is the real measure of predictive skill. Price R² is high only because predicted price is anchored to today's close.
 
 ### Baseline Comparison
 
-| Model | MAE | R² |
-|-------|-----|----|
-| Our ML Model | $2.69 | 0.9698 |
-| Baseline (Tomorrow=Today) | $2.62 | 0.9710 |
+| Model                     | AAPL MAE | AAPL R² | BTC MAE  | BTC R² |
+| ------------------------- | -------- | ------- | -------- | ------ |
+| Random Forest             | $2.68    | 0.9698  | $1,582   | 0.9707 |
+| Baseline (Tomorrow=Today) | $2.62    | 0.9710  | $1,564   | 0.9713 |
 
-> Being within 0.001 R² of baseline proves the model is **realistic and not overfit**.
+The baseline slightly outperforms the model on both assets. Next-day returns are close to random when predicted from price-based features alone, so the model has no measurable edge.
 
 ---
 
@@ -89,7 +90,7 @@ stock_market_analyzer/
 ### 1. Clone the Repository
 
 ```bash
-git clone https://github.com/yourusername/stock_market_analyzer.git
+git clone https://github.com/aaryantewani4-dev/stock_market_analyzer.git
 cd stock_market_analyzer
 ```
 
@@ -199,20 +200,26 @@ Day 2 price = actual_day1 × (1 + predicted_return)
 
 ---
 
-## 🔮 Future Improvements
+## What I Learned
 
-- [ ] Add sentiment analysis from news/social media
-- [ ] Multi-stock portfolio optimization
-- [ ] Deep learning models (LSTM, GRU)
-- [ ] Trading strategy backtesting
-- [ ] Real-time prediction dashboard
-- [ ] More cryptocurrencies
+- Judge a model against a naive baseline before trusting a headline score.
+- Evaluate on returns, not reconstructed prices, because price R² is inflated by anchoring to today's close.
+- A negative return R² is a valid result: it shows the features add no signal for next-day moves.
+
+---
+
+## Limitations
+
+- Uses only price and volume features. No news, sentiment or macro data.
+- Predicts one day ahead; longer horizons were not tested.
+- No trading-cost or backtesting analysis, so this is not a trading strategy.
 
 ---
 
 ## 👤 Author
-- GitHub: [@Github](https://github.com/aaryantewani4-dev)
-- LinkedIn: [@LinkedIn](https://www.linkedin.com/in/aaryan-tewani-9200702b5/)
+
+- GitHub: [@aaryantewani4-dev](https://github.com/aaryantewani4-dev)
+- LinkedIn: [@aaryan-tewani](https://www.linkedin.com/in/aaryan-tewani-9200702b5/)
 
 ---
 
