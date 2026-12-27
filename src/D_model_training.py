@@ -205,7 +205,7 @@ print(f"   MAE as % of mean: {error_pct:.2f}%")
 # Interpret R²
 print(f"\n💡 Interpretation:")
 if price_r2 > 0.95:
-    print(f"   ✅ EXCELLENT - Very accurate predictions!")
+    print(f"High price R²: compare with the baseline")
 elif price_r2 > 0.90:
     print(f"   ✅ GREAT - Strong predictive power!")
 elif price_r2 > 0.80:
@@ -252,8 +252,7 @@ else:
     r2_gap = baseline_r2 - price_r2
     print(f"   ⚠️ Baseline is better (common for stock prediction)")
     print(f"      R² gap: {r2_gap:.4f}")
-    print(f"\n   Note: Being close to baseline proves model is realistic,")
-    print(f"         not overfit. Stock prices are highly autocorrelated!")
+    print(f"Model does not beat the naive baseline")
 
 
 # ================================================================================
@@ -338,7 +337,7 @@ print(f"   R²: {price_r2:.4f}")
 
 # Categorize performance
 if price_r2 > 0.95:
-    status = "✅ EXCELLENT"
+    status = "See baseline comparison"
 elif price_r2 > 0.90:
     status = "✅ GREAT"
 elif price_r2 > 0.80:
@@ -358,7 +357,7 @@ print(f"   ML Model: R² = {price_r2:.4f}, MAE = ${price_mae:.2f}")
 if price_r2 > baseline_r2:
     print(f"   Result: ✅ ML model BEATS baseline!")
 else:
-    print(f"   Result: ⚠️ Baseline wins (common - proves model isn't overfit)")
+    print(f"Baseline wins")
 
 
 # ================================================================================
@@ -402,8 +401,8 @@ print("="*80)
 print(f"\n✅ Model trained and evaluated successfully")
 print(f"\n🎯 Key Takeaways:")
 print(f"   • Returns are hard to predict (R² ≈ 0) - this is NORMAL")
-print(f"   • Price predictions are much better (R² ≈ 0.97)")
-print(f"   • Being close to baseline = model is realistic, not overfit")
+print(f"   • Price R² is high because consecutive prices are close")
+print(f"   • The model does not beat the baseline")
 print(f"   • Each prediction uses actual price (no error compounding)")
 
 print(f"\n📈 Next Steps:")
